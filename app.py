@@ -1,10 +1,16 @@
 #!/usr/bin/python3
 import subprocess
 import sys
+import signal
+import threading
 import configparser
+
+# TODO: make sure LD_LIBRARY_PATH / DYLD_LIBRARY_PATH is defined here ... 
+# it may be undefined when using a wrapper bash script, then libgpac import fails loading
 gpac_prefix = subprocess.check_output(['pkg-config', '--variable=prefix', 'gpac']).decode('utf-8').strip()
 share_folder = gpac_prefix + '/share/gpac/python/'
 sys.path.append(share_folder)
+
 import libgpac as gpac
 
 def load_configuration(config_file):
@@ -125,10 +131,30 @@ def main():
     else:
         print("Invalid mode specified in configuration file")
         return
-    
 
-    # Run the filter session
-    fs.run()
+
+    def shutdown_handler(signum, _):
+        if signum:
+            print(f"\nReceived signal {signum}, shutting down cleanly...")
+        fs.delete()
+        gpac.close()        
+        sys.exit(0)
+
+    signal.signal(signal.SIGINT, shutdown_handler)
+    signal.signal(signal.SIGTERM, shutdown_handler)
+    signal.signal(signal.SIGHUP, shutdown_handler)
+
+    try:
+        # Keyboard interrupt not caught unless fs.run is wrapped in a python thread
+        t = threading.Thread(target=fs.run)
+        t.start()
+        t.join()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        pass
+
+    shutdown_handler()
 
 if __name__ == "__main__":
     main()
